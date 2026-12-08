@@ -1,0 +1,12 @@
+[Unit]
+Description=Local practice HTTP server
+After=network.target
+
+[Service]
+User=www-data
+WorkingDirectory=/srv/lab-web
+ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

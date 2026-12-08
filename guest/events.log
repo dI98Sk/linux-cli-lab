@@ -1,0 +1,6 @@
+2026-01-12T08:00:00Z INFO backup started
+2026-01-12T08:01:00Z WARN disk space low
+2026-01-12T08:02:00Z ERROR upload timeout
+2026-01-12T08:03:00Z INFO retry scheduled
+2026-01-12T08:04:00Z ERROR archive incomplete
+2026-01-12T08:05:00Z INFO backup finished

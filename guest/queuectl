@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import sqlite3
+import time
+import uuid
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+DB = Path(os.environ.get("LAB_QUEUE_STATE", "/var/lib/lab-queue")) / "queue.db"
+CONFIG = Path(os.environ.get("LAB_QUEUE_CONFIG", "/etc/lab-queue/mode"))
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def run(db, args):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, queued TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY REFERENCES jobs(id),
+                                             finished TEXT NOT NULL, reply TEXT NOT NULL);
+    """)
+    if args.action == "submit":
+        key = uuid.uuid4().hex
+        with db:
+            db.execute("INSERT INTO jobs VALUES (?, ?)", (key, now()))
+        print(key)
+    elif args.action == "receipt":
+        rows = db.execute("SELECT finished, reply FROM receipts WHERE id=?", (args.id,))
+        for row in rows:
+            print(*row)
+    elif args.action == "queue":
+        rows = db.execute("""SELECT j.queued, j.id, COALESCE(r.reply, 'pending')
+                             FROM jobs j LEFT JOIN receipts r USING(id)
+                             WHERE ? IS NULL OR j.id=?
+                             ORDER BY j.rowid DESC LIMIT 10""", (args.id, args.id))
+        for row in rows:
+            print(*row)
+    else:
+        previous = None
+        while True:
+            mode = CONFIG.read_text().strip()
+            if mode != previous:
+                print(now(), "mode=" + mode, flush=True)
+                previous = mode
+            if mode == "serve":
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    job = db.execute("""SELECT id FROM jobs WHERE id NOT IN
+                                        (SELECT id FROM receipts) ORDER BY rowid LIMIT 1""").fetchone()
+                    if job:
+                        stamp = now()
+                        db.execute("INSERT INTO receipts VALUES (?, ?, 'pong')", (*job, stamp))
+                if job:
+                    print(stamp, "processed", job[0], flush=True)
+            time.sleep(0.25)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("queue").add_argument("id", nargs="?")
+    for name in ("submit", "worker"):
+        sub.add_parser(name)
+    sub.add_parser("receipt").add_argument("id")
+    with closing(sqlite3.connect(DB, timeout=8)) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        run(connection, parser.parse_args())

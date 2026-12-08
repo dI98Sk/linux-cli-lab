@@ -1,0 +1,12 @@
+[Unit]
+Description=Local practice queue worker
+After=local-fs.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/local/bin/queuectl worker
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
